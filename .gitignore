@@ -2,3 +2,6 @@
 .vscode/
 .clang_complete
 .gcc-flags.json
+
+# Credenciais locais — nunca versionar
+include/secrets.h

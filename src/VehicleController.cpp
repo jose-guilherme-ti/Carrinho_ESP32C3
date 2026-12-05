@@ -29,7 +29,7 @@ void VehicleController::update()
 
     // O celular tem prioridade enquanto estiver enviando
     // comandos. Quando parar, o sistema volta a aceitar o
-    // G29 automaticamente.
+    // UDP (G29 ou controle fisico) automaticamente.
     bool usandoMobile = mobile.isActive();
     bool usandoG29 = !usandoMobile && network.isConnected();
 
@@ -120,7 +120,7 @@ void VehicleController::debug()
     Serial.print(esc.getSpeed(), 1);
     Serial.print("% | Fonte: ");
     Serial.print(mobile.isActive() ? "CELULAR" :
-                 (network.isConnected() ? "G29" : "FAILSAFE"));
+                 (network.isConnected() ? "UDP(G29/PAD)" : "FAILSAFE"));
     Serial.print(" | Re: ");
     Serial.println(mobile.isActive() ?
         (mobile.getRe() ? "SIM" : "NAO") :

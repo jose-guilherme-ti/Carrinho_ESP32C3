@@ -4,25 +4,11 @@
 // =====================================================
 // CONFIGURAÇÃO CENTRAL DO PROJETO
 // =====================================================
+// Credenciais de rede ficam em secrets.h (não versionado).
+// Copie secrets.h.example → secrets.h e preencha.
+// =====================================================
 
-// Altere aqui os pinos e parâmetros gerais.
-// Os demais arquivos utilizam estas constantes.
-
-// ========================================
-// CONFIGURAÇÃO DA REDE WI-FI
-// ========================================
-
-#define WIFI_SSID     "Jose-Planet/3121433_2.4G"
-#define WIFI_PASSWORD "Guilherme1659"
-
-// ---------- IP ESTÁTICO ----------
-
-// Ajuste estes valores conforme a sua rede.
-#define WIFI_STATIC_IP   IPAddress(192, 168, 0, 108)
-#define WIFI_GATEWAY     IPAddress(192, 168, 0, 1)
-#define WIFI_SUBNET      IPAddress(255, 255, 255, 0)
-#define WIFI_DNS1        IPAddress(192, 168, 0, 1)
-#define WIFI_DNS2        IPAddress(8, 8, 8, 8)
+#include "secrets.h"
 
 // ---------- Wi-Fi / UDP ----------
 
@@ -34,14 +20,14 @@
 #define MOBILE_HTTP_PORT      80
 
 // Tempo máximo sem comandos do navegador antes de
-// devolver o controle ao G29/failsafe.
+// devolver o controle ao G29/PAD/failsafe.
 #define TEMPO_MOBILE_FAILSAFE 500
 
 // ========================================
 // PINOS
 // ========================================
 
-// ESP32-C3
+// ESP32-C3 (veículo)
 #define SERVO_PIN     5
 #define ESC_PIN       6
 
@@ -68,7 +54,6 @@
 #define SERVO_MIN_US      500
 #define SERVO_MAX_US      2400
 
-
 // Ajuste fino do centro da direção.
 // Valor positivo ou negativo em graus.
 
@@ -84,7 +69,8 @@
 
 // Valores típicos para ESC RC.
 //
-// 1000 us = motor parado
+// 1000 us = motor parado / ré máxima (conforme ESC)
+// 1500 us = neutro
 // 2000 us = aceleração máxima
 //
 // Confirme sempre os valores no manual do ESC.
