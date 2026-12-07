@@ -1,39 +1,40 @@
 #include "G29NetworkManager.h"
 
 // =====================================================
-// Conecta o ESP32-C3 ao roteador Wi-Fi.
-// =====================================================
-// =====================================================
-// Conecta o ESP32-C3 ao roteador Wi-Fi.
-// Configura um IP estático antes da conexão.
+// Conecta o ESP32-C3 ao roteador Wi-Fi (STA) e cria
+// a rede direta para o controle físico (AP).
 // =====================================================
 void G29NetworkManager::connectWiFi()
 {
     Serial.println();
     Serial.println("================================");
-    Serial.println("Configurando rede...");
+    Serial.println("Configurando rede (AP + STA)...");
 
-    WiFi.mode(WIFI_STA);
+    // Modo híbrido: cria rede própria E conecta no roteador
+    WiFi.mode(WIFI_AP_STA);
+    WiFi.setSleep(false);
+    WiFi.setTxPower(WIFI_POWER_15dBm);
+
+    // Cria a rede direta do carrinho (IP padrão: 192.168.4.1)
+    WiFi.softAP("CarrinhoRC_AP", "12345678");
+    Serial.print("AP Direto ativo: CarrinhoRC_AP | IP: ");
+    Serial.println(WiFi.softAPIP());
 
     WiFi.disconnect();
     delay(100);
 
     if (!configureStaticIP())
     {
-        Serial.println(
-            "ERRO: Falha ao configurar IP estatico!");
+        Serial.println("ERRO: Falha ao configurar IP estatico!");
     }
 
-    Serial.println("Conectando ao Wi-Fi...");
+    Serial.println("Conectando ao Wi-Fi do roteador...");
     Serial.print("SSID: ");
     Serial.println(WIFI_SSID);
-
-    Serial.print("IP fixo configurado: ");
+    Serial.print("IP fixo STA configurado: ");
     Serial.println(WIFI_STATIC_IP);
 
-    WiFi.begin(
-        WIFI_SSID,
-        WIFI_PASSWORD);
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 }
 
 // =====================================================
@@ -43,12 +44,21 @@ void G29NetworkManager::begin()
 {
     connectWiFi();
 
-    // Aguarda inicialmente alguns segundos pela conexão.
-    unsigned long inicio = millis();
+    // Inicia o UDP imediatamente (escuta tanto no AP 192.168.4.1 quanto no STA 192.168.0.115)
+    if (udp.begin(UDP_PORT))
+    {
+        udpIniciado = true;
+        Serial.print("UDP iniciado na porta: ");
+        Serial.println(UDP_PORT);
+    }
+    else
+    {
+        Serial.println("ERRO: nao foi possivel iniciar UDP");
+    }
 
-    while (
-        WiFi.status() != WL_CONNECTED &&
-        millis() - inicio < 10000)
+    // Aguarda inicialmente alguns segundos pela conexão com o roteador (G29/Celular).
+    unsigned long inicio = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - inicio < 8000)
     {
         delay(500);
         Serial.print(".");
@@ -58,79 +68,65 @@ void G29NetworkManager::begin()
 
     if (WiFi.status() == WL_CONNECTED)
     {
-        Serial.println("Wi-Fi conectado!");
-        Serial.print("IP do ESP32-C3: ");
+        Serial.println("Wi-Fi roteador conectado!");
+        Serial.print("IP STA do ESP32-C3: ");
         Serial.println(WiFi.localIP());
 
-        if (udp.begin(UDP_PORT))
+        // Anuncia o IP estático na rede do roteador para atualizar a tabela ARP
+        if (udpIniciado)
         {
-            udpIniciado = true;
-
-            Serial.print("UDP iniciado na porta: ");
-            Serial.println(UDP_PORT);
-        }
-        else
-        {
-            Serial.println("ERRO: nao foi possivel iniciar UDP");
+            IPAddress broadcastIP = WiFi.localIP();
+            broadcastIP[3] = 255;
+            for (int i = 0; i < 3; i++) {
+                udp.beginPacket(broadcastIP, UDP_PORT);
+                udp.write((const uint8_t*)"PING", 4);
+                udp.endPacket();
+                delay(20);
+            }
         }
     }
     else
     {
-        Serial.println("ERRO: nao foi possivel conectar ao Wi-Fi");
-        Serial.println(
-            "O sistema continuara tentando reconectar.");
+        Serial.println("Roteador offline - operando via AP direto (192.168.4.1).");
+        Serial.println("O sistema continuara tentando conectar ao roteador em segundo plano.");
     }
 }
 
 // =====================================================
-// Tenta reconectar caso o ESP32 perca a conexão.
+// Tenta reconectar caso o ESP32 perca a conexão STA.
 // =====================================================
 void G29NetworkManager::reconnectWiFi()
 {
-
     if (WiFi.status() == WL_CONNECTED)
     {
         return;
     }
 
-    if (
-        millis() - ultimaTentativaWiFi <
-        INTERVALO_RECONEXAO)
+    if (millis() - ultimaTentativaWiFi < INTERVALO_RECONEXAO)
     {
         return;
     }
 
     ultimaTentativaWiFi = millis();
 
-    Serial.println("Wi-Fi desconectado.");
-    Serial.println("Tentando reconectar...");
-
-    if (udpIniciado)
-    {
-        udp.stop();
-        udpIniciado = false;
-    }
+    Serial.println("Tentando reconectar ao roteador (STA)...");
 
     WiFi.disconnect();
     delay(100);
 
     if (!configureStaticIP())
     {
-        Serial.println(
-            "ERRO: Falha ao configurar IP estatico!");
+        Serial.println("ERRO: Falha ao configurar IP estatico!");
     }
 
-    WiFi.begin(
-        WIFI_SSID,
-        WIFI_PASSWORD);
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 }
 
 // =====================================================
-// Configura os parâmetros de IP estático.
+// Configura os parâmetros de IP estático (STA).
 // =====================================================
 bool G29NetworkManager::configureStaticIP()
 {
-
     return WiFi.config(
         WIFI_STATIC_IP,
         WIFI_GATEWAY,
@@ -144,180 +140,123 @@ bool G29NetworkManager::configureStaticIP()
 // =====================================================
 void G29NetworkManager::update()
 {
-
-    // Verifica continuamente a conexão Wi-Fi.
+    // Tenta reconectar ao roteador em segundo plano, SEM travar o AP direto!
     if (WiFi.status() != WL_CONNECTED)
     {
         reconnectWiFi();
-        return;
     }
 
-    // Se o Wi-Fi reconectou e o UDP ainda não foi
-    // iniciado, inicia novamente o socket.
+    // Garante que o socket UDP esteja ativo
     if (!udpIniciado)
     {
-
-        Serial.println("Wi-Fi conectado novamente!");
-        Serial.print("Novo IP: ");
-        Serial.println(WiFi.localIP());
-
         if (udp.begin(UDP_PORT))
         {
             udpIniciado = true;
-
-            Serial.print(
-                "UDP reiniciado na porta: ");
+            Serial.print("UDP iniciado na porta: ");
             Serial.println(UDP_PORT);
         }
         else
         {
-            Serial.println(
-                "ERRO ao reiniciar UDP");
             return;
         }
     }
 
     // =================================================
-    // PROCURA NOVOS PACOTES UDP
+    // PROCURA NOVOS PACOTES UDP (AP e STA)
     // =================================================
-
     int packetSize = udp.parsePacket();
 
     if (packetSize > 0)
     {
-        // Limita o tamanho para sobrar espaço para '\0'.
-        int len = udp.read(
-            packetBuffer,
-            sizeof(packetBuffer) - 1);
+        int len = udp.read(packetBuffer, sizeof(packetBuffer) - 1);
 
-         if (len <= 0)
+        if (len <= 0)
         {
             return;
         }
 
-        // MUITO IMPORTANTE:
-        // transforma o pacote UDP em uma string C válida.
         packetBuffer[len] = '\0';
 
         int s = 90;
         int a = 0;
         int f = 0;
         int r = 0;
+        int g = gyroGain;
 
         int resultado = sscanf(
             packetBuffer,
-            "S:%d,A:%d,F:%d,R:%d",
-            &s,
-            &a,
-            &f,
-            &r);
+            "S:%d,A:%d,F:%d,R:%d,G:%d",
+            &s, &a, &f, &r, &g);
 
-        // DEBUG TEMPORÁRIO
-        Serial.print("[UDP] Recebido: ");
-        Serial.print(packetBuffer);
+        if (resultado < 4) {
+            resultado = sscanf(
+                packetBuffer,
+                "S:%d,A:%d,F:%d,R:%d",
+                &s, &a, &f, &r);
+        }
 
-        Serial.print(" | Campos: ");
-        Serial.println(resultado);
-
-        // O pacote precisa conter os 4 campos.
-        if (resultado != 4)
-        {
+        if (resultado < 4) {
             Serial.print("Pacote invalido: ");
             Serial.println(packetBuffer);
-
             return;
         }
 
-        // ==========================================
-        // PACOTE VÁLIDO
-        // ==========================================
+        direcao = constrain(s, 0, 180);
+        acelerador = constrain(a, 0, 100);
+        freio = constrain(f, 0, 100);
+        re = constrain(r, 0, 1);
+        if (resultado >= 5) {
+            gyroGain = constrain(g, 0, 100);
+        }
 
-        direcao = constrain(
-            s,
-            0,
-            180);
-
-        acelerador = constrain(
-            a,
-            0,
-            100);
-
-        freio = constrain(
-            f,
-            0,
-            100);
-
-        re = constrain(
-            r,
-            0,
-            1);
-
-        // Atualiza o failsafe SOMENTE com pacote válido.
         ultimoPacote = millis();
-        
+        static unsigned long lastRxLog = 0;
+        if (millis() - lastRxLog > 500) {
+            lastRxLog = millis();
+            Serial.printf("UDP RX: %s  (de %s)\n", packetBuffer, udp.remoteIP().toString().c_str());
+        }
     }
-
 }
 
 // =====================================================
-// Verifica se a comunicação com o Python está ativa.
+// Verifica se a comunicação UDP (G29 ou Controle) está ativa.
 // =====================================================
 bool G29NetworkManager::isConnected()
 {
-
-    // Sem Wi-Fi não existe comunicação.
-    if (WiFi.status() != WL_CONNECTED)
-    {
-        return false;
-    }
-
-    // Sem UDP também não existe comunicação.
     if (!udpIniciado)
     {
         return false;
     }
 
-    // Verifica o timeout do último comando.
-    return (
-               millis() - ultimoPacote) < TEMPO_FAILSAFE;
+    return (millis() - ultimoPacote) < TEMPO_FAILSAFE;
 }
 
-// =====================================================
-// Retorna a direção.
-// =====================================================
 int G29NetworkManager::getDirecao()
 {
     return direcao;
 }
 
-// =====================================================
-// Retorna o acelerador.
-// =====================================================
 int G29NetworkManager::getAcelerador()
 {
     return acelerador;
 }
 
-// =====================================================
-// Retorna o freio.
-// =====================================================
 int G29NetworkManager::getFreio()
 {
     return freio;
 }
 
-// =====================================================
-// Retorna o estado da conexão Wi-Fi.
-// =====================================================
 bool G29NetworkManager::isWiFiConnected()
 {
     return WiFi.status() == WL_CONNECTED;
 }
 
-// =====================================================
-// Retorna o ré.
-// =====================================================
 bool G29NetworkManager::getRe()
 {
     return re == 1;
+}
+
+int G29NetworkManager::getGyroGain()
+{
+    return gyroGain;
 }

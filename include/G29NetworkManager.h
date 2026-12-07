@@ -15,12 +15,13 @@
 //
 // Formato esperado:
 //
-// S:90,A:50,F:0,R:1
+// S:90,A:50,F:0,R:1,G:65
 //
 // S = direção (0 a 180)
 // A = acelerador (0 a 100)
 // F = freio (0 a 100)
 // R = modo ré (0 ou 1)
+// G = ganho do gyro (0 a 100), opcional
 // =====================================================
 
 class G29NetworkManager
@@ -37,6 +38,8 @@ int direcao = 90;
 int acelerador = 0;
 int freio = 0;
 int re = 0;
+
+int gyroGain = 65;
 
 // Momento do último pacote válido.
 unsigned long ultimoPacote = 0;
@@ -68,6 +71,9 @@ int getFreio();
 
 // Retorna true quando o botão de ré está ativo.
 bool getRe();
+
+    // Ganho do gyro 0–100 (campo G do pacote UDP).
+    int getGyroGain();
 
 bool isWiFiConnected();
 

@@ -24,6 +24,9 @@ private:
     MPUController mpu;
     MobileController mobile;
 
+    bool debugAtivo = true;
+    void handleSerial();
+
 public:
     void begin();
     void update();

@@ -4,7 +4,7 @@
 #include <Arduino.h>
 #include <WebServer.h>
 #include "Config.h"
-
+#include "MPUController.h"
 // =====================================================
 // MobileController
 // =====================================================
@@ -19,6 +19,8 @@
 class MobileController {
 private:
     WebServer server;
+    MPUController* mpuRef = nullptr;
+    bool* debugRef = nullptr;
 
     int direcao = 90;
     int acelerador = 0;
@@ -32,15 +34,15 @@ private:
     void handleCommand();
     void handleStop();
     void handleStatus();
+    void handleConfigGet();
+    void handleConfigSet();
 
 public:
     MobileController();
 
-    void begin();
+    void begin(MPUController* mpu, bool* debugFlag);
     void update();
 
-    // Retorna true enquanto o navegador estiver enviando
-    // comandos dentro do intervalo de segurança.
     bool isActive();
 
     int getDirecao();
