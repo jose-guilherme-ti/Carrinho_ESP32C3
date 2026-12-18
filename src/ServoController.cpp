@@ -78,26 +78,12 @@ void ServoController::update() {
     );
 
     int pulseUs;
+    float ratio = anguloCorrigido / 180.0f;
 
     if (SERVO_INVERTIDO) {
-
-        pulseUs = map(
-            (int)anguloCorrigido,
-            0,
-            180,
-            SERVO_MAX_US,
-            SERVO_MIN_US
-        );
-
+        pulseUs = (int)(SERVO_MAX_US - ratio * (SERVO_MAX_US - SERVO_MIN_US));
     } else {
-
-        pulseUs = map(
-            (int)anguloCorrigido,
-            0,
-            180,
-            SERVO_MIN_US,
-            SERVO_MAX_US
-        );
+        pulseUs = (int)(SERVO_MIN_US + ratio * (SERVO_MAX_US - SERVO_MIN_US));
     }
 
     ledcWrite(

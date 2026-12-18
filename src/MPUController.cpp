@@ -8,12 +8,14 @@
 
 static Adafruit_MPU6050 mpu;
 static Preferences mpuPrefs;
+static float rateFiltrado = 0.0f; // Filtro anti-vibração da fita dupla-face
 
 void MPUController::begin()
 {
     disponivel = false;
     correcaoDirecao = 0.0f;
     integral = 0.0f;
+    rateFiltrado = 0.0f;
     lastUpdateMs = millis();
 
     // Carrega o último perfil salvo na NVS (padrão: 1/43)
@@ -38,7 +40,8 @@ void MPUController::begin()
 
     mpu.setAccelerometerRange(MPU6050_RANGE_4_G);
     mpu.setGyroRange(MPU6050_RANGE_1000_DEG);
-    mpu.setFilterBandwidth(MPU6050_BAND_44_HZ);
+    // Filtro de hardware de 10Hz: bloqueia vibração mecânica das engrenagens e da fita dupla-face
+    mpu.setFilterBandwidth(MPU6050_BAND_10_HZ);
 
     calibrar();
     printConfig();
@@ -48,23 +51,25 @@ void MPUController::setPerfilEscala(int escala)
 {
     if (escala == 24) {
         escalaAtual   = 24;
-        gain          = 70;
-        deadzone      = 0.025f;
-        maxCorrection = 40.0f;
-        returnRate    = 14.0f;
-        iGain         = 0.10f;
-        iLimit        = 10.0f;
-    } else {
-        escalaAtual   = 43;
-        gain          = 60;
+        gain          = 65;
         deadzone      = 0.04f;
-        maxCorrection = 35.0f;
-        returnRate    = 20.0f;
-        iGain         = 0.03f;
-        iLimit        = 5.0f;
+        maxCorrection = 38.0f;
+        returnRate    = 10.0f;
+        iGain         = 0.05f;
+        iLimit        = 8.0f;
+    } else {
+        // Perfil 1/43 calibrado para fita dupla-face + servo 4.3g (sem wobble)
+        escalaAtual   = 43;
+        gain          = 45;
+        deadzone      = 0.14f;  // Ignora balanço da fita em linha reta
+        maxCorrection = 30.0f;  // Mantém ângulo completo para segurar o drift
+        returnRate    = 6.5f;   // Suaviza o movimento para evitar oscilação esquerda-direita
+        iGain         = 0.0f;   // Desligado para não "caçar" o centro na reta
+        iLimit        = 0.0f;
     }
 
     integral = 0.0f;
+    rateFiltrado = 0.0f;
 
     mpuPrefs.begin("mpucfg", false);
     mpuPrefs.putInt("escala", escalaAtual);
@@ -87,7 +92,7 @@ void MPUController::printConfig()
 {
     Serial.println();
     Serial.println("========================================");
-    Serial.printf(" PERFIL GYRO ATIVO: 1/%d (DasMikro V5)\n", escalaAtual);
+    Serial.printf(" PERFIL GYRO ATIVO: 1/%d (Suavizado)\n", escalaAtual);
     Serial.printf(" Gain: %d | ReturnRate: %.1f | EPA: +-%.0f\n",
                   gain, returnRate, maxCorrection);
     Serial.printf(" Deadzone: %.3f | I_Gain: %.2f | I_Limit: %.1f\n",
@@ -114,6 +119,7 @@ void MPUController::calibrar()
     gyroZOffset = soma / amostras;
     integral = 0.0f;
     correcaoDirecao = 0.0f;
+    rateFiltrado = 0.0f;
 }
 
 void MPUController::update()
@@ -133,11 +139,15 @@ void MPUController::update()
     sensors_event_t a, g, temp;
     mpu.getEvent(&a, &g, &temp);
 
-    float rate = g.gyro.z - gyroZOffset;
+    float rateBruto = g.gyro.z - gyroZOffset;
     if (GYRO_INVERT) {
-        rate = -rate;
+        rateBruto = -rateBruto;
     }
 
+    // Filtro passa-baixa (EMA): elimina o tremor da fita dupla-face
+    rateFiltrado += (rateBruto - rateFiltrado) * 0.25f;
+
+    float rate = rateFiltrado;
     if (fabsf(rate) < deadzone) {
         rate = 0.0f;
     }
@@ -157,8 +167,9 @@ void MPUController::update()
 
     target = constrain(target, -maxCorrection, maxCorrection);
 
+    // Resposta progressiva (sem o tranco forçado de 25.0f na entrada)
     float taxaResposta = (fabsf(target) > fabsf(correcaoDirecao))
-                         ? max(returnRate, 25.0f)
+                         ? (returnRate * 1.6f)
                          : returnRate;
 
     const float alpha = constrain(taxaResposta * dt, 0.0f, 1.0f);

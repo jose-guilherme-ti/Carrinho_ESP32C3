@@ -26,20 +26,20 @@
 #define MPU_ATIVADO   true
 
 // Ganho padrão 0–100 (V5 costuma andar ~60–70 em micro)
-#define GYRO_GAIN_DEFAULT     50
+#define GYRO_GAIN_DEFAULT     35
 
 // Inverte o sentido do counter-steer se estiver errado
 #define GYRO_INVERT           false
 
 // Zona morta no gyro.z (rad/s) — reduz jitter parado
-#define GYRO_DEADZONE         0.10f
+#define GYRO_DEADZONE         0.18f
 
 // EPA: correção máxima aplicada na direção (graus)
-#define GYRO_MAX_CORRECTION   28.0f
+#define GYRO_MAX_CORRECTION   26.0f
 
 // Retorno da correção: maior = volta mais rápido ao zero
 // V5 tem lado "fast return" e "slow return" no dial
-#define GYRO_RETURN_RATE      5.5f
+#define GYRO_RETURN_RATE      3.5f
 
 // Termo integral leve (anti-spin sustentado); 0 = desliga
 #define GYRO_I_GAIN           0.0f
