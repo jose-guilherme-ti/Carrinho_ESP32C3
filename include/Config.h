@@ -29,7 +29,7 @@
 #define GYRO_GAIN_DEFAULT     80
 
 // Inverte o sentido do counter-steer se estiver errado
-#define GYRO_INVERT           true
+#define GYRO_INVERT           false
 
 // Zona morta no gyro.z (rad/s) — reduz jitter parado
 #define GYRO_DEADZONE         0.03f
@@ -58,8 +58,11 @@
 // ========================================
 // ESC
 // ========================================
-#define ESC_FREQ          50
-#define ESC_RESOLUTION    14
+// ========================================
+// DRIVER MOSFET (SI2300 - SOMENTE FRENTE)
+// ========================================
+#define ESC_FREQ          20000  // 20 kHz (silencioso e ideal para MOSFET)
+#define ESC_RESOLUTION    10     // 10 bits (0 a 1023)
 #define ESC_REVERSE_US      1000
 #define ESC_NEUTRAL_US      1500
 #define ESC_FORWARD_US      2000
