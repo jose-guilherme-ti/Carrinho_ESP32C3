@@ -8,7 +8,8 @@
 
 static Adafruit_MPU6050 mpu;
 static Preferences mpuPrefs;
-static float rateFiltrado = 0.0f; // Filtro anti-vibração da fita dupla-face
+static float rateFiltrado = 0.0f;
+static float rateAnterior = 0.0f;
 
 void MPUController::begin()
 {
@@ -16,6 +17,7 @@ void MPUController::begin()
     correcaoDirecao = 0.0f;
     integral = 0.0f;
     rateFiltrado = 0.0f;
+    rateAnterior = 0.0f;
     lastUpdateMs = millis();
 
     // Carrega o último perfil salvo na NVS (padrão: 1/43)
@@ -40,8 +42,8 @@ void MPUController::begin()
 
     mpu.setAccelerometerRange(MPU6050_RANGE_4_G);
     mpu.setGyroRange(MPU6050_RANGE_1000_DEG);
-    // Filtro de hardware de 10Hz: bloqueia vibração mecânica das engrenagens e da fita dupla-face
-    mpu.setFilterBandwidth(MPU6050_BAND_10_HZ);
+    // 21Hz: filtra vibração mecânica sem criar atraso de fase (efeito pêndulo)
+    mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);
 
     calibrar();
     printConfig();
@@ -54,22 +56,23 @@ void MPUController::setPerfilEscala(int escala)
         gain          = 65;
         deadzone      = 0.04f;
         maxCorrection = 38.0f;
-        returnRate    = 10.0f;
+        returnRate    = 12.0f;
         iGain         = 0.05f;
         iLimit        = 8.0f;
     } else {
-        // Perfil 1/43 calibrado para fita dupla-face + servo 4.3g (sem wobble)
+        // Perfil 1/43 com controle PD amortecido (sem wobble na reta, firme no drift)
         escalaAtual   = 43;
-        gain          = 45;
-        deadzone      = 0.14f;  // Ignora balanço da fita em linha reta
-        maxCorrection = 30.0f;  // Mantém ângulo completo para segurar o drift
-        returnRate    = 6.5f;   // Suaviza o movimento para evitar oscilação esquerda-direita
-        iGain         = 0.0f;   // Desligado para não "caçar" o centro na reta
+        gain          = 28;     // Ganho base suave para 43g (ajuste pelos botões GYRO+/GYRO-)
+        deadzone      = 0.16f;  // Mantém a reta 100% travada sem oscilar
+        maxCorrection = 28.0f;  // Mantém ângulo alto para segurar o drift
+        returnRate    = 15.0f;  // Retorna rápido ao centro sem ficar "arrastando"
+        iGain         = 0.0f;   // Desligado para evitar zigue-zague na reta
         iLimit        = 0.0f;
     }
 
     integral = 0.0f;
     rateFiltrado = 0.0f;
+    rateAnterior = 0.0f;
 
     mpuPrefs.begin("mpucfg", false);
     mpuPrefs.putInt("escala", escalaAtual);
@@ -92,7 +95,7 @@ void MPUController::printConfig()
 {
     Serial.println();
     Serial.println("========================================");
-    Serial.printf(" PERFIL GYRO ATIVO: 1/%d (Suavizado)\n", escalaAtual);
+    Serial.printf(" PERFIL GYRO ATIVO: 1/%d (PD Amortecido)\n", escalaAtual);
     Serial.printf(" Gain: %d | ReturnRate: %.1f | EPA: +-%.0f\n",
                   gain, returnRate, maxCorrection);
     Serial.printf(" Deadzone: %.3f | I_Gain: %.2f | I_Limit: %.1f\n",
@@ -120,6 +123,7 @@ void MPUController::calibrar()
     integral = 0.0f;
     correcaoDirecao = 0.0f;
     rateFiltrado = 0.0f;
+    rateAnterior = 0.0f;
 }
 
 void MPUController::update()
@@ -144,16 +148,20 @@ void MPUController::update()
         rateBruto = -rateBruto;
     }
 
-    // Filtro passa-baixa (EMA): elimina o tremor da fita dupla-face
-    rateFiltrado += (rateBruto - rateFiltrado) * 0.25f;
+    // Filtro passa-baixa equilibrado (reduz ruído sem atrasar a resposta)
+    rateFiltrado += (rateBruto - rateFiltrado) * 0.40f;
 
     float rate = rateFiltrado;
     if (fabsf(rate) < deadzone) {
         rate = 0.0f;
     }
 
+    // Termo Derivativo (D): freia a correção antes de passar do centro (elimina o balanço)
+    float derivativo = (rateFiltrado - rateAnterior) / dt;
+    rateAnterior = rateFiltrado;
+
     const float gScale = constrain(gain, 0, 100) / 100.0f;
-    float target = rate * (180.0f / PI) * gScale * 0.35f;
+    float target = (rate * (180.0f / PI) * gScale * 0.30f) - (derivativo * gScale * 0.015f);
 
     if (iGain > 0.0f) {
         integral += rate * dt * iGain * gScale * 10.0f;
@@ -167,12 +175,7 @@ void MPUController::update()
 
     target = constrain(target, -maxCorrection, maxCorrection);
 
-    // Resposta progressiva (sem o tranco forçado de 25.0f na entrada)
-    float taxaResposta = (fabsf(target) > fabsf(correcaoDirecao))
-                         ? (returnRate * 1.6f)
-                         : returnRate;
-
-    const float alpha = constrain(taxaResposta * dt, 0.0f, 1.0f);
+    const float alpha = constrain(returnRate * dt, 0.0f, 1.0f);
     correcaoDirecao += (target - correcaoDirecao) * alpha;
 }
 
